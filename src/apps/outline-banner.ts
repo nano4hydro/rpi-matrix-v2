@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import type { LedMatrixInstance } from "../module";
 
 /**
  * A line of text drawn pixel by pixel from a BDF font, with lights that chase
@@ -18,15 +16,21 @@ type Glyph = {
   rows: number[][]; // rows[r][c] is 1 when the pixel is lit
 };
 
-type Font = {
+export type BdfFont = {
   ascent: number;
   glyphs: Map<number, Glyph>;
 };
 
 type Point = [number, number];
 
+/** The two calls the banner needs from a display. */
+export type Painter = {
+  fgColor(color: number): void;
+  setPixel(x: number, y: number): void;
+};
+
 export type BannerOptions = {
-  fontPath: string;
+  font: BdfFont;
   text: string;
   top: number; // y of the top of the font cell
   letterColor: number;
@@ -36,7 +40,7 @@ export type BannerOptions = {
   trail?: number; // length of each light's fading tail, in pixels
 };
 
-export function parseBdf(src: string): Font {
+export function parseBdf(src: string): BdfFont {
   const glyphs = new Map<number, Glyph>();
   let ascent: number | null = null;
   let boxHeight = 0;
@@ -92,7 +96,7 @@ export function parseBdf(src: string): Font {
 
 /** Lit pixels of `text` laid out from `x0`, with the font cell's top at `top`. */
 export function layoutText(
-  font: Font,
+  font: BdfFont,
   text: string,
   x0: number,
   top: number,
@@ -116,7 +120,7 @@ export function layoutText(
   return lit;
 }
 
-export function textWidth(font: Font, text: string): number {
+export function textWidth(font: BdfFont, text: string): number {
   let w = 0;
   for (const ch of text) w += font.glyphs.get(ch.codePointAt(0) ?? 32)?.advance ?? 0;
   return w;
@@ -235,7 +239,7 @@ export class OutlineBanner {
     panelWidth: number,
     panelHeight: number,
   ) {
-    const font = parseBdf(readFileSync(opts.fontPath, "utf8"));
+    const font = opts.font;
     const x0 = Math.floor((panelWidth - textWidth(font, opts.text)) / 2);
     const lit = layoutText(font, opts.text, x0, opts.top);
     this.letters = [...lit].map((k) => k.split(",").map(Number) as Point);
@@ -252,7 +256,7 @@ export class OutlineBanner {
   }
 
   /** Draws the letters, the dim outline and the moving lights for `frame`. */
-  draw(matrix: LedMatrixInstance, frame: number, framesPerStep = 2) {
+  draw(matrix: Painter, frame: number, framesPerStep = 2) {
     const { letterColor, outlineColor, chaseColor } = this.opts;
     const trail = this.opts.trail ?? 6;
     const perLight = this.opts.pixelsPerLight ?? 30;

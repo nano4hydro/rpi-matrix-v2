@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EllieStream | Now Playing</title>
+<meta name="description" content="What is playing on EllieStream right now.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<style nonce="__NONCE__">
+__STYLE__
+body { display: grid; min-height: 100vh; place-items: start center; background: #07090b; --bg:#07090b; --card:#0e1217; --fg:#eef2f8; --muted:#94a0b2; --line:#232b37; --pill:#1c2430; --accent:#5b8cff; }
+.wrap { width: 100%; }
+.now { font-size: 1.05rem; }
+.now .title { font-weight: 700; overflow-wrap: anywhere; }
+.now .by { color: var(--muted); overflow-wrap: anywhere; }
+.conn { font-size: 0.85rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <header class="brand">
+    <h1 class="wordmark">EllieStream</h1>
+    <span class="tag">Now playing</span>
+  </header>
+  <canvas id="led" class="led" role="img" aria-label="EllieStream LED display"></canvas>
+  <div class="card">
+    <div class="now" aria-live="polite">
+      <span id="chip" class="chip">OFF AIR</span>
+      <span id="line" class="by">Nothing playing right now.</span>
+    </div>
+    <div id="conn" class="conn">Connecting...</div>
+  </div>
+  <footer><span>EllieStream.com</span><span>Live view of the LED display</span></footer>
+</main>
+<script nonce="__NONCE__">
+__DISPLAY__
+(function () {
+  var led = document.getElementById('led'), chip = document.getElementById('chip');
+  var line = document.getElementById('line'), conn = document.getElementById('conn');
+  function text(el, parts) {
+    el.textContent = '';
+    parts.forEach(function (p) {
+      var s = document.createElement('span');
+      s.className = p.cls || '';
+      s.textContent = p.text;
+      el.appendChild(s);
+    });
+  }
+  EllieDisplay(led, {
+    url: function () { return (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws'; },
+    onState: function (s) { conn.textContent = s === 'live' ? 'Live' : 'Reconnecting...'; },
+    onNow: function (m) {
+      var t = m.track;
+      if (!t) {
+        chip.textContent = 'OFF AIR'; chip.className = 'chip';
+        text(line, [{ text: 'Nothing playing right now.' }]);
+        led.setAttribute('aria-label', 'EllieStream LED display: nothing playing');
+        return;
+      }
+      chip.textContent = t.state === 'paused' ? 'PAUSED' : 'ON AIR';
+      chip.className = t.state === 'paused' ? 'chip' : 'chip live';
+      var parts = [{ text: t.title, cls: 'title' }];
+      if (t.artist) parts.push({ text: ' by ' + t.artist, cls: 'by' });
+      text(line, parts);
+      led.setAttribute('aria-label', 'EllieStream LED display: ' + t.title + (t.artist ? ' by ' + t.artist : ''));
+    }
+  });
+})();
+</script>
+</body>
+</html>

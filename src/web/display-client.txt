@@ -1,0 +1,88 @@
+/* EllieStream virtual 64x32 LED panel: draws frames the Pi sends over a WebSocket. */
+window.EllieDisplay = function (canvas, options) {
+  var COLS = 64, ROWS = 32;
+  var px = new Uint8Array(COLS * ROWS * 3);
+  var ctx = canvas.getContext('2d');
+  var seq = -1, ws = null, retry = 1000, stopped = false, dirty = true;
+
+  function size() {
+    var dpr = window.devicePixelRatio || 1;
+    var w = Math.max(1, Math.round(canvas.clientWidth * dpr));
+    if (canvas.width !== w) { canvas.width = w; canvas.height = Math.round(w / 2); dirty = true; }
+  }
+
+  function draw() {
+    size();
+    var cell = canvas.width / COLS, r = cell * 0.38;
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#07090b';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#151a1f';
+    for (var y = 0; y < ROWS; y++) {
+      for (var x = 0; x < COLS; x++) {
+        ctx.beginPath();
+        ctx.arc(x * cell + cell / 2, y * cell + cell / 2, r, 0, 6.2832);
+        ctx.fill();
+      }
+    }
+    for (var yy = 0; yy < ROWS; yy++) {
+      for (var xx = 0; xx < COLS; xx++) {
+        var i = (yy * COLS + xx) * 3;
+        var R = px[i], G = px[i + 1], B = px[i + 2];
+        if (!(R || G || B)) continue;
+        var col = 'rgb(' + Math.max(R, 22) + ',' + Math.max(G, 26) + ',' + Math.max(B, 30) + ')';
+        ctx.shadowColor = col;
+        ctx.shadowBlur = cell * 0.9;
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.arc(xx * cell + cell / 2, yy * cell + cell / 2, r * 1.1, 0, 6.2832);
+        ctx.fill();
+      }
+    }
+    ctx.shadowBlur = 0;
+  }
+
+  function loop() {
+    if (dirty) { dirty = false; draw(); }
+    if (!stopped) requestAnimationFrame(loop);
+  }
+
+  function onBinary(buf) {
+    var v = new DataView(buf);
+    var type = v.getUint8(0), s = v.getUint16(1, true);
+    if (type === 0) {
+      px.set(new Uint8Array(buf, 3, COLS * ROWS * 3));
+    } else if (type === 1) {
+      if (seq >= 0 && s !== ((seq + 1) & 0xffff)) { ws.close(); return; } /* missed one: reconnect for a full frame */
+      var n = v.getUint16(3, true), o = 5;
+      for (var k = 0; k < n; k++, o += 5) {
+        var idx = v.getUint16(o, true) * 3;
+        px[idx] = v.getUint8(o + 2); px[idx + 1] = v.getUint8(o + 3); px[idx + 2] = v.getUint8(o + 4);
+      }
+    } else return;
+    seq = s; dirty = true;
+  }
+
+  function connect() {
+    if (stopped) return;
+    seq = -1;
+    ws = new WebSocket(options.url());
+    ws.binaryType = 'arraybuffer';
+    ws.onopen = function () { retry = 1000; if (options.onState) options.onState('live'); };
+    ws.onmessage = function (e) {
+      if (typeof e.data === 'string') {
+        try { var m = JSON.parse(e.data); if (m.type === 'now' && options.onNow) options.onNow(m); } catch (err) {}
+      } else onBinary(e.data);
+    };
+    ws.onclose = function () {
+      if (options.onState) options.onState('offline');
+      if (!stopped) { setTimeout(connect, retry); retry = Math.min(retry * 2, 15000); }
+    };
+    ws.onerror = function () { try { ws.close(); } catch (err) {} };
+  }
+
+  window.addEventListener('resize', function () { dirty = true; });
+  connect();
+  loop();
+  return { stop: function () { stopped = true; if (ws) ws.close(); } };
+};

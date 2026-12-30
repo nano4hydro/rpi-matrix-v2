@@ -67,8 +67,12 @@ $ bun run build
 $ bun run sync
 ```
 
-3. SSH into your RPI and run `/root/clock`. This should run the program.
-4. You can [setup a systemd service](https://domoticproject.com/creating-raspberry-pi-service/) to run it in the background.
+3. SSH into your RPI and run `/root/elliestream`. This should run the program.
+4. Run it in the background with the systemd unit in `deploy/elliestream.service`.
+
+### EllieStream (turntable, portal and web view)
+
+This fork also shows what is playing from a turntable (through [autostream](https://github.com/lo-tech-systems/autostream)) or from AirPlay speakers (Home Assistant), with a web portal and a live virtual display. See [docs/elliestream.md](docs/elliestream.md).
 
 ## CAD Files
 

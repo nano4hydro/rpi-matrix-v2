@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EllieStream Portal</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<style nonce="__NONCE__">
+__STYLE__
+</style>
+</head>
+<body>
+<main class="wrap">
+  <header class="brand">
+    <h1 class="wordmark">EllieStream</h1>
+    <span class="tag">Portal &middot; EllieStream.com</span>
+  </header>
+
+  <section class="card" aria-labelledby="h-live">
+    <h2 id="h-live">Live display</h2>
+    <canvas id="led" class="led" role="img" aria-label="Preview of the LED display"></canvas>
+    <div class="now" aria-live="polite"><span id="chip" class="chip">OFF AIR</span><span id="line">Nothing playing right now.</span></div>
+  </section>
+
+  <section class="card" aria-labelledby="h-source">
+    <h2 id="h-source">What the display shows</h2>
+    <p>Applies to the LED panel and the web view at once.</p>
+    <div class="list" id="source"></div>
+    <div class="status" id="source-status" role="status"></div>
+  </section>
+
+  <section class="card" aria-labelledby="h-turn">
+    <h2 id="h-turn">Turntable to AirPlay speakers</h2>
+    <p>The record player plays through autostream, which sends it to your HomePods and other AirPlay speakers and matches each song.</p>
+    <div id="turn-summary" class="now"></div>
+    <div class="list" id="speakers"></div>
+    <div><a id="open-speakers" class="btn" href="#">Open speaker controls</a></div>
+    <p>Choosing which speakers play, and their volume, is done in autostream's own page.</p>
+  </section>
+
+  <section class="card" aria-labelledby="h-ha">
+    <h2 id="h-ha">AirPlay speakers on Home Assistant</h2>
+    <p>Pick the speakers whose "now playing" can appear on the display. With none picked, the <code>HA_ENTITIES</code> list from the service file is used.</p>
+    <div class="list" id="players"></div>
+    <div><button id="save-players" class="secondary" type="button">Save speakers</button></div>
+    <div class="status" id="players-status" role="status"></div>
+  </section>
+
+  <section class="card" aria-labelledby="h-share">
+    <h2 id="h-share">Share the display</h2>
+    <p>The web view needs no sign-in and has no controls. Open it on this network at <code id="pub-url"></code>, or publish it with a Cloudflare Tunnel. Keep this portal off the internet.</p>
+    <div><a id="open-public" class="btn secondary" href="#">Open the web view</a></div>
+  </section>
+
+  <footer><span>EllieStream.com</span><span>Portal</span></footer>
+</main>
+<script nonce="__NONCE__">
+window.ELLIE = { publicPort: __PUBLIC_PORT__ };
+__DISPLAY__
+__PORTAL__
+</script>
+</body>
+</html>

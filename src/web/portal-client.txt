@@ -1,0 +1,114 @@
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var host = location.hostname;
+  var publicUrl = location.protocol + '//' + host + ':' + window.ELLIE.publicPort + '/';
+  $('pub-url').textContent = publicUrl;
+  $('open-public').href = publicUrl;
+  $('open-speakers').href = location.protocol + '//' + host + '/';
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+  function api(path, body) {
+    var opt = { headers: { 'X-Requested-With': 'elliestream' } };
+    if (body) { opt.method = 'POST'; opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
+    return fetch(path, opt).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    });
+  }
+
+  /* live preview, from the public display port */
+  EllieDisplay($('led'), {
+    url: function () { return (location.protocol === 'https:' ? 'wss://' : 'ws://') + host + ':' + window.ELLIE.publicPort + '/ws'; },
+    onNow: function (m) {
+      var t = m.track, chip = $('chip');
+      if (!t) { chip.textContent = 'OFF AIR'; chip.className = 'chip'; $('line').textContent = 'Nothing playing right now.'; return; }
+      chip.textContent = t.state === 'paused' ? 'PAUSED' : 'ON AIR';
+      chip.className = t.state === 'paused' ? 'chip' : 'chip live';
+      $('line').textContent = t.title + (t.artist ? ' by ' + t.artist : '') + (t.source === 'turntable' ? '  (turntable)' : '  (AirPlay)');
+    }
+  });
+
+  /* what the display shows */
+  var SOURCES = [
+    ['auto', 'Automatic', 'The turntable while a record is playing, otherwise the AirPlay speakers.'],
+    ['turntable', 'Turntable only', 'Only the record playing through autostream. The clock shows otherwise.'],
+    ['airplay', 'AirPlay speakers only', 'Only what the chosen speakers play through Home Assistant.']
+  ];
+  var current = 'auto';
+  function renderSource() {
+    var box = $('source'); box.textContent = '';
+    SOURCES.forEach(function (s) {
+      var label = el('label', 'opt');
+      var input = el('input'); input.type = 'radio'; input.name = 'source'; input.value = s[0]; input.checked = current === s[0];
+      input.addEventListener('change', function () {
+        $('source-status').textContent = 'Saving...';
+        api('/api/settings', { source: s[0] }).then(function (r) {
+          current = r.settings.source; $('source-status').textContent = 'Saved.';
+        }).catch(function () { $('source-status').textContent = 'Could not save. Try again.'; renderSource(); });
+      });
+      var body = el('div'); body.appendChild(el('b', '', s[1])); body.appendChild(el('span', '', s[2]));
+      label.appendChild(input); label.appendChild(body); box.appendChild(label);
+    });
+  }
+
+  /* turntable / autostream */
+  function renderTurntable(a) {
+    var sum = $('turn-summary'); sum.textContent = '';
+    var list = $('speakers'); list.textContent = '';
+    if (!a) { sum.appendChild(el('span', 'chip warn', 'NOT SET UP')); sum.appendChild(el('span', '', 'AUTOSTREAM_URL is not set in the service file.')); return; }
+    if (!a.reachable) { sum.appendChild(el('span', 'chip bad', 'OFFLINE')); sum.appendChild(el('span', '', 'autostream is not answering on this Pi.')); return; }
+    sum.appendChild(el('span', a.sessionActive ? 'chip live' : 'chip', a.sessionActive ? 'RECORD PLAYING' : 'IDLE'));
+    var ident = { identified: 'Song matched', analysing: 'Matching...', not_found: 'Listening', error: 'Matching unavailable', disabled: 'Song matching is off', waiting_for_audio: 'Waiting for audio' }[a.identification] || '';
+    if (ident) sum.appendChild(el('span', '', ident));
+    if (!a.speakers.length) { list.appendChild(el('p', '', 'No AirPlay speakers found yet.')); return; }
+    a.speakers.forEach(function (s) {
+      var row = el('div', 'row'); var g = el('div', 'grow');
+      g.appendChild(el('div', '', s.name));
+      g.appendChild(el('div', 'sub', s.on ? 'Volume ' + s.volume + (s.muted ? ' (muted)' : '') : 'Off'));
+      row.appendChild(g); row.appendChild(el('span', s.on ? 'chip ok' : 'chip', s.on ? 'PLAYING' : 'OFF'));
+      list.appendChild(row);
+    });
+  }
+
+  /* Home Assistant speakers */
+  var picked = {};
+  function renderPlayers(players) {
+    var box = $('players'); box.textContent = '';
+    if (players === null) { box.appendChild(el('p', '', 'Home Assistant is not set up (HA_TOKEN) or not reachable.')); $('save-players').disabled = true; return; }
+    $('save-players').disabled = false;
+    if (!players.length) { box.appendChild(el('p', '', 'No media players found.')); return; }
+    players.forEach(function (p) {
+      var row = el('label', 'row');
+      var cb = el('input'); cb.type = 'checkbox'; cb.checked = !!picked[p.entity];
+      cb.addEventListener('change', function () { picked[p.entity] = cb.checked; });
+      var g = el('div', 'grow'); g.appendChild(el('div', '', p.name));
+      g.appendChild(el('div', 'sub', p.state === 'playing' || p.state === 'paused' ? (p.title ? p.title + (p.artist ? ' by ' + p.artist : '') : p.state) : p.state));
+      row.appendChild(cb); row.appendChild(g);
+      row.appendChild(el('span', p.state === 'playing' ? 'chip ok' : 'chip', p.state.toUpperCase()));
+      box.appendChild(row);
+    });
+  }
+  $('save-players').addEventListener('click', function () {
+    var list = Object.keys(picked).filter(function (k) { return picked[k]; });
+    $('players-status').textContent = 'Saving...';
+    api('/api/settings', { entities: list }).then(function () { $('players-status').textContent = 'Saved.'; })
+      .catch(function () { $('players-status').textContent = 'Could not save. Try again.'; });
+  });
+
+  function refresh() {
+    api('/api/status').then(function (s) {
+      current = s.settings.source;
+      s.settings.entities.forEach(function (e) { if (!(e in picked)) picked[e] = true; });
+      if (!$('source').firstChild) renderSource();
+      renderTurntable(s.autostream);
+    }).catch(function () {});
+  }
+  refresh(); setInterval(refresh, 5000);
+  function loadPlayers() { api('/api/ha/players').then(function (r) { renderPlayers(r.players); }).catch(function () { renderPlayers(null); }); }
+  loadPlayers(); setInterval(function () { if (!document.activeElement || document.activeElement.type !== 'checkbox') loadPlayers(); }, 15000);
+})();
