@@ -3,11 +3,17 @@ import { wait } from "../utils";
 import { OutlineBanner } from "./outline-banner";
 
 /**
- * Now Playing: shows a blue "EllieStream" header with lights chasing its outline, with "Song Name by Artist"
- * scrolling underneath, for an AirPlay speaker that is exposed to Home
- * Assistant as a media_player entity.
+ * Now Playing: shows a blue "EllieStream" header with lights chasing its
+ * outline, "Song Name by Artist" scrolling underneath and a red ON AIR sign.
+ *
+ * Two sources, either or both:
+ *   1. autostream (turntable on the same Pi): reads the song Shazam matched
+ *      for the record that is playing. ON AIR shows while a session is live.
+ *   2. Home Assistant media_player entities (AirPlay speakers).
+ * autostream wins when its session is live; otherwise Home Assistant is used.
  *
  * Config (environment variables):
+ *   AUTOSTREAM_URL  e.g. http://127.0.0.1 (autostream's web port on this Pi)
  *   HA_URL       e.g. http://homeassistant.local:8123
  *   HA_TOKEN     Long-lived access token (Profile -> Security in Home Assistant)
  *   HA_ENTITIES  Comma separated media_player entity ids, e.g.
@@ -20,6 +26,7 @@ const HA_URL = (process.env.HA_URL ?? "http://homeassistant.local:8123").replace
   "",
 );
 const HA_TOKEN = process.env.HA_TOKEN ?? "";
+const AUTOSTREAM_URL = (process.env.AUTOSTREAM_URL ?? "").replace(/\/+$/, "");
 const ENTITIES = (process.env.HA_ENTITIES ?? "")
   .split(",")
   .map((s) => s.trim())
@@ -73,7 +80,55 @@ async function fetchState(entity: string): Promise<HAState | null> {
   }
 }
 
-async function fetchTrack(): Promise<Track | null> {
+type TrackSnapshot = {
+  state?: string;
+  title?: string;
+  artist?: string;
+  input_index?: number | null;
+};
+
+/**
+ * autostream: while a session is live (the record is playing) this reports
+ * ON AIR. Once Shazam has matched, it carries the title and artist; before
+ * that it shows "Listening...".
+ */
+async function fetchAutostreamTrack(): Promise<Track | null> {
+  try {
+    const res = await fetch(
+      `${AUTOSTREAM_URL}/api/v1/state?parts=session,track`,
+      { signal: AbortSignal.timeout(4000) },
+    );
+    if (!res.ok) return null;
+    const body = (await res.json()) as {
+      parts?: {
+        session?: { active?: boolean; source?: string | null };
+        track?: { entries?: Record<string, TrackSnapshot> };
+      };
+    };
+    const session = body.parts?.session;
+    if (!session?.active) return null;
+
+    const entries = Object.values(body.parts?.track?.entries ?? {});
+    // Prefer the input that is the live source ("input1" -> 1).
+    const live = Number((session.source ?? "").replace(/\D/g, "")) || null;
+    const pick =
+      entries.find((e) => e.input_index === live && e.title) ??
+      entries.find((e) => e.state === "identified" && e.title);
+
+    if (pick?.title) {
+      return {
+        state: "playing",
+        title: toDisplay(pick.title),
+        artist: toDisplay(pick.artist),
+      };
+    }
+    return { state: "playing", title: "Listening...", artist: "" };
+  } catch {
+    return null;
+  }
+}
+
+async function fetchHaTrack(): Promise<Track | null> {
   const states = await Promise.all(ENTITIES.map(fetchState));
   const pick =
     states.find((s) => s?.state === "playing") ??
@@ -89,6 +144,15 @@ async function fetchTrack(): Promise<Track | null> {
     title,
     artist: toDisplay(a.media_artist),
   };
+}
+
+async function fetchTrack(): Promise<Track | null> {
+  if (AUTOSTREAM_URL) {
+    const vinyl = await fetchAutostreamTrack();
+    if (vinyl) return vinyl;
+  }
+  if (HA_TOKEN && ENTITIES.length > 0) return fetchHaTrack();
+  return null;
 }
 
 /** One row of text that marquee-scrolls. */
@@ -192,8 +256,10 @@ function drawIdle(matrix: LedMatrixInstance) {
 }
 
 export const run = async (matrix: LedMatrixInstance) => {
-  if (!HA_TOKEN || ENTITIES.length === 0) {
-    console.error("now-playing: set HA_TOKEN and HA_ENTITIES (and HA_URL).");
+  if (!AUTOSTREAM_URL && (!HA_TOKEN || ENTITIES.length === 0)) {
+    console.error(
+      "now-playing: set AUTOSTREAM_URL, or HA_TOKEN and HA_ENTITIES (and HA_URL).",
+    );
   }
 
   matrix.brightness(70);
@@ -225,9 +291,7 @@ export const run = async (matrix: LedMatrixInstance) => {
   // Poll Home Assistant in the background; rendering never waits on the network.
   const poll = async () => {
     while (true) {
-      if (HA_TOKEN && ENTITIES.length > 0) {
-        track = await fetchTrack();
-      }
+      track = await fetchTrack();
       await wait(POLL_MS);
     }
   };

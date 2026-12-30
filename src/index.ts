@@ -26,8 +26,10 @@ process.on("SIGINT", () => {
   process.exit(0);
 });
 
-// APP=clock | now-playing (defaults to now-playing when HA_TOKEN is set)
-const app = process.env.APP ?? (process.env.HA_TOKEN ? "now-playing" : "clock");
+// APP=clock | now-playing (defaults to now-playing when HA_TOKEN or AUTOSTREAM_URL is set)
+const app =
+  process.env.APP ??
+  (process.env.HA_TOKEN || process.env.AUTOSTREAM_URL ? "now-playing" : "clock");
 
 if (app === "now-playing") {
   runNowPlaying(matrix);
